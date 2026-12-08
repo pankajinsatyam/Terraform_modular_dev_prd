@@ -1,0 +1,88 @@
+# Reusable workflow: runs Terraform for ONE stack (one folder = one state file).
+# Called by deploy.yml and destroy.yml. Keeping one job per stack means each
+# stack is planned, applied and logged separately (small blast radius).
+name: stack
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: dev or prod
+        type: string
+        required: true
+      stack:
+        description: network, ecr or eks
+        type: string
+        required: true
+      action:
+        description: plan, apply or destroy
+        type: string
+        required: true
+
+env:
+  AWS_REGION: us-east-1
+  AWS_ROLE_ARN: arn:aws:iam::571879379556:role/github-actions-terraform
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  terraform:
+    name: ${{ inputs.action }} ${{ inputs.environment }}/${{ inputs.stack }}
+    runs-on: ubuntu-latest
+    # GitHub Environment: add "required reviewers" to the prod environment in repo settings
+    # so prod applies wait for a human approval.
+    environment: ${{ inputs.environment }}
+    defaults:
+      run:
+        working-directory: envs/${{ inputs.environment }}/${{ inputs.stack }}
+    steps:
+      # Get the code
+      - uses: actions/checkout@v4
+
+      # Log in to AWS with short-lived OIDC credentials (no stored access keys)
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Pinned Terraform version (S3 native locking needs >= 1.10)
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+
+      # Style check before anything else
+      - name: Format check
+        run: terraform fmt -check
+
+      # Download the pinned modules + providers and connect to this stack's state file
+      - name: Init
+        run: terraform init -input=false
+
+      # Syntax and type check
+      - name: Validate
+        run: terraform validate
+
+      # Make a plan (a destroy plan when destroying) and save it to a file
+      - name: Plan
+        run: |
+          if [ "${{ inputs.action }}" = "destroy" ]; then
+            terraform plan -destroy -input=false -out=tfplan
+          else
+            terraform plan -input=false -out=tfplan
+          fi
+          terraform show -no-color tfplan > plan.txt
+
+      # Show the plan on the run summary page so reviewers can read it
+      - name: Plan summary
+        run: |
+          {
+            echo "### ${{ inputs.action }}: ${{ inputs.environment }}/${{ inputs.stack }}"
+            echo '```'
+            grep -E '^Plan:|^No changes|will be (created|destroyed|updated|replaced)' plan.txt | head -60 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Apply exactly the plan that was reviewed (only for apply/destroy)
+      - name: Apply
+        if: inputs.action != 'plan'
+        run: terraform apply -input=false tfplan

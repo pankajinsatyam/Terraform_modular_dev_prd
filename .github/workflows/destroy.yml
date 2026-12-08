@@ -1,0 +1,61 @@
+# Destroy pipeline (manual only) - tears an environment down to stop AWS charges.
+# Order is the REVERSE of deploy: eks first, then network (ecr in parallel).
+# You must type "destroy-<env>" to confirm, so it cannot be run by accident.
+name: destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [dev, prod]
+        default: dev
+      confirm:
+        description: 'Type "destroy-dev" or "destroy-prod" to confirm'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  # Stop unless the confirmation text matches the chosen environment
+  confirm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check confirmation
+        run: |
+          if [ "${{ inputs.confirm }}" != "destroy-${{ inputs.environment }}" ]; then
+            echo "Confirmation text does not match 'destroy-${{ inputs.environment }}'. Stopping."
+            exit 1
+          fi
+
+  eks:
+    needs: confirm
+    uses: ./.github/workflows/stack.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stack: eks
+      action: destroy
+
+  ecr:
+    needs: confirm
+    uses: ./.github/workflows/stack.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stack: ecr
+      action: destroy
+
+  # Network goes last: the cluster's network interfaces must be gone first
+  network:
+    needs: [eks, ecr]
+    uses: ./.github/workflows/stack.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stack: network
+      action: destroy

@@ -1,0 +1,56 @@
+# Deploy pipeline.
+#   Pull request   -> PLAN dev (review the plan before merging)
+#   Push to main   -> APPLY dev
+#   Manual run     -> plan or apply, dev or prod (prod can require approval via GitHub Environments)
+#
+# Order: network first; ecr is independent; eks needs network outputs.
+name: deploy
+
+on:
+  pull_request:
+    paths: ["envs/**", ".github/workflows/**"]
+  push:
+    branches: [main]
+    paths: ["envs/**", ".github/workflows/**"]
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [dev, prod]
+        default: dev
+      action:
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  contents: read
+  id-token: write
+
+# Never run two deploys to the same environment at the same time
+concurrency:
+  group: deploy-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  network:
+    uses: ./.github/workflows/stack.yml
+    with:
+      environment: ${{ inputs.environment || 'dev' }}
+      stack: network
+      action: ${{ github.event_name == 'workflow_dispatch' && inputs.action || (github.event_name == 'push' && 'apply' || 'plan') }}
+
+  ecr:
+    uses: ./.github/workflows/stack.yml
+    with:
+      environment: ${{ inputs.environment || 'dev' }}
+      stack: ecr
+      action: ${{ github.event_name == 'workflow_dispatch' && inputs.action || (github.event_name == 'push' && 'apply' || 'plan') }}
+
+  eks:
+    needs: network
+    uses: ./.github/workflows/stack.yml
+    with:
+      environment: ${{ inputs.environment || 'dev' }}
+      stack: eks
+      action: ${{ github.event_name == 'workflow_dispatch' && inputs.action || (github.event_name == 'push' && 'apply' || 'plan') }}
