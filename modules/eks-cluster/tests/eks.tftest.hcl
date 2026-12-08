@@ -62,3 +62,30 @@ run "rejects_bad_capacity_type" {
 
   expect_failures = [var.node_capacity_type]
 }
+
+# Test 4 (v1.1.0): no add-ons by default, so existing callers see no change
+run "no_addons_by_default" {
+  command = apply
+
+  assert {
+    condition     = length(aws_eks_addon.this) == 0
+    error_message = "Add-ons must be opt-in (empty by default)."
+  }
+}
+
+# Test 5 (v1.1.0): requested add-ons are created
+run "addons_created" {
+  command = apply
+
+  variables {
+    addons = {
+      "coredns"    = {}
+      "kube-proxy" = {}
+    }
+  }
+
+  assert {
+    condition     = length(aws_eks_addon.this) == 2
+    error_message = "Expected one aws_eks_addon per requested add-on."
+  }
+}

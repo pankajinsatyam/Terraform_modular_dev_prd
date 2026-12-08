@@ -41,3 +41,9 @@ output "node_role_arn" {
   description = "IAM role ARN used by worker nodes"
   value       = aws_iam_role.node.arn
 }
+
+# Installed add-ons and their versions (added in v1.1.0)
+output "addon_versions" {
+  description = "Map of add-on name to installed version"
+  value       = { for k, a in aws_eks_addon.this : k => a.addon_version }
+}

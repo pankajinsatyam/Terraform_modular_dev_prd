@@ -102,3 +102,15 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+# ---------------- Add-ons (added in v1.1.0) ----------------
+
+# EKS managed add-ons to install, e.g. { "coredns" = {} } or { "coredns" = { version = "v1.11.4-eksbuild.2" } }
+# Optional with an empty default, so existing callers are unaffected (minor version bump).
+variable "addons" {
+  description = "EKS managed add-ons; key = add-on name, version = null means latest default"
+  type = map(object({
+    version = optional(string)
+  }))
+  default = {}
+}

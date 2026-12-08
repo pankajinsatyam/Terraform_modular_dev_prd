@@ -170,3 +170,20 @@ resource "aws_eks_node_group" "default" {
 
   depends_on = [aws_iam_role_policy_attachment.node]
 }
+
+# ---------------- Managed add-ons (added in v1.1.0) ----------------
+
+# Install each requested add-on as an EKS managed add-on, so AWS handles its updates.
+# Created after the node group because some add-ons (coredns) need nodes to run on.
+resource "aws_eks_addon" "this" {
+  for_each = var.addons
+
+  cluster_name                = aws_eks_cluster.this.name
+  addon_name                  = each.key
+  addon_version               = each.value.version
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+  tags                        = local.common_tags
+
+  depends_on = [aws_eks_node_group.default]
+}

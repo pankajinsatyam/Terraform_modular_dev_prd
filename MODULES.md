@@ -29,7 +29,7 @@ module "vpc" {
 }
 ```
 
-Current releases: `vpc-v1.0.0`, `ecr-v1.0.0`, `eks-cluster-v1.0.0`.
+Current releases: `vpc-v1.0.0`, `ecr-v1.0.0`, `eks-cluster-v1.0.0`, `eks-cluster-v1.1.0`.
 
 > **"Private registry":** here, Git tags act as the registry. In a company you would publish the
 > same modules to a private registry (Terraform Cloud/Enterprise, Artifactory, or a private GitHub repo).
