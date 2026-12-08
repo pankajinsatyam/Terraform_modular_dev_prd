@@ -1,0 +1,66 @@
+# CI for the module library.
+# Runs on every pull request and push to main, once per module (matrix):
+#   fmt check -> init -> validate -> unit tests (mock provider, no AWS) -> Checkov security scan
+name: module-ci
+
+on:
+  pull_request:
+    paths: ["modules/**", ".github/workflows/module-ci.yml"]
+  push:
+    branches: [main]
+    paths: ["modules/**", ".github/workflows/module-ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [vpc, eks-cluster, ecr]
+    defaults:
+      run:
+        working-directory: modules/${{ matrix.module }}
+    steps:
+      # Get the code
+      - uses: actions/checkout@v4
+
+      # Install a pinned Terraform version (mock providers need >= 1.7)
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      # Fail if code is not formatted with 'terraform fmt'
+      - name: Format check
+        run: terraform fmt -check -recursive
+
+      # Download providers only; no backend because modules have no state
+      - name: Init
+        run: terraform init -backend=false -input=false
+
+      # Catch syntax and type errors
+      - name: Validate
+        run: terraform validate
+
+      # Run the *.tftest.hcl unit tests against a mocked AWS provider
+      - name: Unit tests
+        run: terraform test
+
+  security-scan:
+    name: checkov
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Static security scan of all modules. soft_fail = report findings without
+      # blocking while the baseline is being established; switch to false later.
+      - name: Checkov scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: modules
+          framework: terraform
+          soft_fail: true
